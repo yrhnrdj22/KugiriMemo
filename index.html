@@ -563,6 +563,8 @@
     const LEGACY_KEYS = ['kugiri_memo_v1', 'kugiri_memo_blocks_v1'];
     const STORAGE_KEY = 'kugiri_memo_pages_v2';
     const SETTINGS_KEY = 'kugiri_memo_settings_v1';
+    const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzCfoDSTQHglhjT_pd6TQTBem63nn9iOYu-ePoBo4BjE-AGggqS-tA-qFVnBFiWZQpp/exec';
+    const GAS_SECRET_TOKEN = 'kugiri_secret_yrh22'; // GAS側と同じ合言葉
 
     // アプリケーション状態
     let pages = [];
@@ -703,7 +705,155 @@
         toastEl.classList.add('opacity-0', 'translate-y-2');
       }, 2600);
     }
+    
+    /**
+     * クラウド（GAS）から最新データを取得して反映
+     */
+    async function syncFromCloud() {
+      if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes("ここにコピー")) return;
 
+      saveStatusEl.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+        <span class="hidden xs:inline sm:inline">同期中...</span>
+      `;
+
+      try {
+        const url = `${GAS_WEBAPP_URL}?token=${encodeURIComponent(GAS_SECRET_TOKEN)}`;
+        const res = await fetch(url);
+        const json = await res.json();
+
+        if (json.status === "ok" && json.data && Array.isArray(json.data.pages) && json.data.pages.length > 0) {
+          pages = json.data.pages;
+          activePageId = pages.some(p => p.id === json.data.activePageId)
+            ? json.data.activePageId
+            : pages[0].id;
+
+          // ローカルにもキャッシュ保存
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ activePageId, pages }));
+          renderPagesSidebar();
+          renderActivePage(null, true);
+        }
+
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+          <span class="hidden xs:inline sm:inline">同期済み</span>
+        `;
+      } catch (e) {
+        console.error("クラウド読込エラー:", e);
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span class="hidden xs:inline sm:inline">オフライン</span>
+        `;
+      }
+    }
+
+    /**
+     * クラウド（GAS）へデータを送信
+     */
+    async function syncToCloud(payload) {
+      if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes("ここにコピー")) return;
+
+      try {
+        const res = await fetch(GAS_WEBAPP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            token: GAS_SECRET_TOKEN,
+            data: payload
+          })
+        });
+        const json = await res.json();
+        if (json.status === "ok") {
+          saveStatusEl.innerHTML = `
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+            <span class="hidden xs:inline sm:inline">クラウド保存済</span>
+          `;
+        } else {
+          throw new Error(json.message);
+        }
+      } catch (e) {
+        console.error("クラウド保存エラー:", e);
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+          <span class="hidden xs:inline sm:inline">同期失敗</span>
+        `;
+      }
+    }
+    
+    /**
+     * クラウド（GAS）から最新データを取得して反映
+     */
+    async function syncFromCloud() {
+      if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes("ここにコピー")) return;
+
+      saveStatusEl.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+        <span class="hidden xs:inline sm:inline">同期中...</span>
+      `;
+
+      try {
+        const url = `${GAS_WEBAPP_URL}?token=${encodeURIComponent(GAS_SECRET_TOKEN)}`;
+        const res = await fetch(url);
+        const json = await res.json();
+
+        if (json.status === "ok" && json.data && Array.isArray(json.data.pages) && json.data.pages.length > 0) {
+          pages = json.data.pages;
+          activePageId = pages.some(p => p.id === json.data.activePageId)
+            ? json.data.activePageId
+            : pages[0].id;
+
+          // ローカルにもキャッシュ保存
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ activePageId, pages }));
+          renderPagesSidebar();
+          renderActivePage(null, true);
+        }
+
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+          <span class="hidden xs:inline sm:inline">同期済み</span>
+        `;
+      } catch (e) {
+        console.error("クラウド読込エラー:", e);
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span class="hidden xs:inline sm:inline">オフライン</span>
+        `;
+      }
+    }
+
+    /**
+     * クラウド（GAS）へデータを送信
+     */
+    async function syncToCloud(payload) {
+      if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes("ここにコピー")) return;
+
+      try {
+        const res = await fetch(GAS_WEBAPP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            token: GAS_SECRET_TOKEN,
+            data: payload
+          })
+        });
+        const json = await res.json();
+        if (json.status === "ok") {
+          saveStatusEl.innerHTML = `
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+            <span class="hidden xs:inline sm:inline">クラウド保存済</span>
+          `;
+        } else {
+          throw new Error(json.message);
+        }
+      } catch (e) {
+        console.error("クラウド保存エラー:", e);
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+          <span class="hidden xs:inline sm:inline">同期失敗</span>
+        `;
+      }
+    }
+    
     /**
      * 初期サンプルページの生成
      */
@@ -804,7 +954,7 @@
       clearTimeout(saveTimeout);
       saveTimeout = setTimeout(() => {
         saveDataImmediate();
-      }, 400);
+      }, 1500);
     }
 
     /**
@@ -822,6 +972,7 @@
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
           <span class="hidden sm:inline">保存済み</span>
         `;
+        syncToCloud(payload);
       } catch (e) {
         saveStatusEl.innerHTML = `
           <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
@@ -2104,10 +2255,11 @@
     });
 
     // 初期化実行
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       loadData();
       renderPagesSidebar();
       renderActivePage({ scrollToBottomInitial: true });
+      await syncFromCloud();
     });
   </script>
 </body>
