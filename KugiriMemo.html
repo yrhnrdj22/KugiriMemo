@@ -1,0 +1,2170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>区切りメモ帳 - Kugiri Memo</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Noto+Sans+JP:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          },
+          colors: {
+            paper: {
+              light: '#faf9f6',
+              dark: '#14181e',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* テキストエリアの自動リサイズ用基本設定 */
+    textarea.auto-resize {
+      resize: none;
+      overflow: hidden;
+      min-height: 4.5rem;
+      line-height: 1.85;
+    }
+
+    /* 折り畳み時の2〜3行プレビュー表示 */
+    .collapsed-preview {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      line-height: 1.75;
+    }
+
+    /* ライトモード・ダークモードそれぞれのテキスト選択範囲（::selection）の視認性確保 */
+    ::selection {
+      background-color: rgba(180, 170, 155, 0.35);
+      color: #1c1917;
+    }
+    .dark ::selection,
+    .dark *::selection {
+      background-color: rgba(59, 130, 246, 0.55);
+      color: #ffffff;
+    }
+
+    /* ドラッグ＆ドロップ時のドロップ位置ガイドライン */
+    .drop-indicator-top {
+      box-shadow: 0 -3px 0 0 #3b82f6;
+    }
+    .drop-indicator-bottom {
+      box-shadow: 0 3px 0 0 #3b82f6;
+    }
+
+    /* スクロールバーを控えめに */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(156, 163, 175, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(156, 163, 175, 0.6);
+    }
+
+    /* 印刷時はUIボタンを隠す */
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+      #main-wrapper {
+        margin-left: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-paper-light text-stone-800 dark:bg-paper-dark dark:text-[#BBC7D3] font-sans antialiased transition-colors duration-200">
+
+  <!-- モバイル用サイドバー背景オーバーレイ -->
+  <div id="sidebar-backdrop" class="no-print hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden transition-opacity"></div>
+
+  <!-- ページ一覧サイドバー（開閉可能） -->
+  <aside
+    id="sidebar"
+    class="no-print fixed top-0 left-0 z-50 h-full w-64 bg-stone-100/95 dark:bg-[#181d25]/95 backdrop-blur-md border-r border-stone-200/80 dark:border-slate-600/80 flex flex-col transition-transform duration-200 ease-out -translate-x-full"
+  >
+    <!-- サイドバー上部：ヘッダー＆新規ページ追加ボタン -->
+    <div class="h-14 px-4 flex items-center justify-between border-b border-stone-200/70 dark:border-slate-600/80 shrink-0">
+      <span class="text-xs font-medium tracking-wider text-stone-500 dark:text-[#BBC7D3]/80">ページ一覧</span>
+      <div class="flex items-center gap-1">
+        <button
+          id="add-page-btn"
+          type="button"
+          title="新しいページを追加"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-stone-700 dark:text-[#BBC7D3] bg-white dark:bg-[#222a35] hover:bg-stone-200/70 dark:hover:bg-[#2a3442] border border-stone-200/90 dark:border-slate-500 rounded-lg shadow-2xs transition-colors"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+          </svg>
+          <span>新規</span>
+        </button>
+        <button
+          id="close-sidebar-btn"
+          type="button"
+          title="サイドバーを閉じる"
+          class="p-1.5 text-stone-400 hover:text-stone-700 dark:text-[#BBC7D3]/70 dark:hover:text-[#BBC7D3] hover:bg-stone-200/60 dark:hover:bg-[#222a35] rounded-lg transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ページリスト本体 -->
+    <nav id="pages-list" class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <!-- JavaScriptでページ一覧を描画 -->
+    </nav>
+
+    <!-- サイドバー下部：全ページ合計ステータス -->
+    <div class="px-4 py-3 border-t border-stone-200/70 dark:border-slate-600/80 text-[11px] text-stone-400 dark:text-[#BBC7D3]/75 flex flex-col gap-0.5 shrink-0">
+      <div class="flex items-center justify-between">
+        <span id="all-pages-count">全 1 ページ</span>
+        <span class="text-[10px] text-emerald-600/80 dark:text-emerald-400/80">自動保存</span>
+      </div>
+      <div id="all-pages-total-stats" class="text-[10px] text-stone-400 dark:text-[#BBC7D3]/65 tabular-nums">
+        全ページ合計: 1 ブロック · 0 文字
+      </div>
+    </div>
+  </aside>
+
+  <!-- メインラッパー -->
+  <div id="main-wrapper" class="min-h-screen transition-[margin] duration-200 ease-out">
+
+    <!-- トップバー（固定・最大横幅 1000px） -->
+    <header class="no-print sticky top-0 z-30 bg-paper-light/90 dark:bg-paper-dark/90 backdrop-blur-md border-b border-stone-200/70 dark:border-slate-600/80 transition-colors">
+      <div class="max-w-[1000px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+        
+        <!-- 左側：サイドバー開閉ボタン・現在ページタイトル・ステータス -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button
+            id="toggle-sidebar-btn"
+            type="button"
+            title="ページ一覧を開く / 閉じる"
+            class="p-2 -ml-2 text-stone-500 hover:text-stone-800 dark:text-[#BBC7D3]/80 dark:hover:text-[#BBC7D3] hover:bg-stone-200/50 dark:hover:bg-[#222a35] rounded-lg transition-colors shrink-0"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6h16M4 12h16M4 18h10"></path>
+            </svg>
+          </button>
+
+          <span id="header-page-title" class="text-xs font-medium text-stone-700 dark:text-[#BBC7D3] truncate max-w-[110px] sm:max-w-[180px]">
+            メモ
+          </span>
+
+          <span class="text-stone-300 dark:text-slate-600 shrink-0">|</span>
+
+          <span id="save-status" class="flex items-center gap-1.5 text-xs text-stone-400 dark:text-[#BBC7D3]/75 shrink-0 transition-opacity duration-300">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+            <span class="hidden sm:inline">保存済み</span>
+          </span>
+
+          <span class="hidden md:inline text-stone-300 dark:text-slate-600 shrink-0">|</span>
+          <span id="total-stats" class="hidden md:inline text-xs text-stone-400 dark:text-[#BBC7D3]/75 tabular-nums shrink-0">0 ブロック · 0 文字</span>
+        </div>
+
+        <!-- 右側：検索・最下部ジャンプ・文字数基準・ダークモード切替・メニュー(⋮) -->
+        <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <!-- ページ内検索ボックス -->
+          <div class="relative flex items-center">
+            <svg class="w-3.5 h-3.5 text-stone-400 dark:text-[#BBC7D3]/65 absolute left-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+            </svg>
+            <input
+              type="text"
+              id="search-input"
+              placeholder="ページ内検索..."
+              class="w-24 sm:w-36 focus:w-32 sm:focus:w-48 transition-all duration-200 pl-8 pr-6 py-1.5 text-xs bg-stone-100/80 dark:bg-[#1c222b] text-stone-800 dark:text-[#BBC7D3] border border-transparent dark:border-slate-600 focus:border-stone-300 dark:focus:border-slate-400 rounded-lg outline-none placeholder-stone-400 dark:placeholder-[#BBC7D3]/50"
+            />
+            <button
+              id="clear-search-btn"
+              type="button"
+              title="検索をクリア"
+              class="hidden absolute right-1.5 text-stone-400 hover:text-stone-600 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] p-0.5 rounded"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              </svg>
+            </button>
+          </div>
+
+          <!-- 文字数カウント基準切替（空白除外 / 空白含む） -->
+          <button
+            id="toggle-count-mode"
+            type="button"
+            title="文字数カウント基準を切り替え（空白・改行を除く / すべて含む）"
+            class="px-2 py-1.5 text-xs text-stone-500 hover:text-stone-800 dark:text-[#BBC7D3]/80 dark:hover:text-[#BBC7D3] hover:bg-stone-200/50 dark:hover:bg-[#222a35] rounded-lg transition-colors"
+          >
+            <span id="count-mode-label" class="hidden lg:inline">空白除外</span>
+            <svg class="w-4 h-4 lg:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"></path>
+            </svg>
+          </button>
+
+          <!-- ライト / ダークモード切替 -->
+          <button
+            id="theme-toggle"
+            type="button"
+            title="ライト / ダークモード切替"
+            class="p-2 text-stone-500 hover:text-stone-800 dark:text-[#BBC7D3]/80 dark:hover:text-[#BBC7D3] hover:bg-stone-200/50 dark:hover:bg-[#222a35] rounded-lg transition-colors"
+          >
+            <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+            </svg>
+            <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+            </svg>
+          </button>
+
+          <!-- 最下部へジャンプ (↓) -->
+          <button
+            id="header-scroll-bottom-btn"
+            type="button"
+            title="一番下へ移動して最後のブロックを編集"
+            class="p-2 text-stone-500 hover:text-stone-800 dark:text-[#BBC7D3]/80 dark:hover:text-[#BBC7D3] hover:bg-stone-200/50 dark:hover:bg-[#222a35] rounded-lg transition-colors"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
+            </svg>
+          </button>
+
+          <!-- メニュー (⋮) -->
+          <div class="relative">
+            <button
+              id="menu-btn"
+              type="button"
+              title="バックアップ・データ管理"
+              class="p-2 text-stone-500 hover:text-stone-800 dark:text-[#BBC7D3]/80 dark:hover:text-[#BBC7D3] hover:bg-stone-200/50 dark:hover:bg-[#222a35] rounded-lg transition-colors"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"></path>
+              </svg>
+            </button>
+
+            <!-- ドロップダウンメニュー -->
+            <div
+              id="menu-dropdown"
+              class="hidden absolute right-0 mt-2 w-60 bg-white dark:bg-[#1c222b] border border-stone-200 dark:border-slate-500 rounded-xl shadow-lg py-1.5 text-xs z-40"
+            >
+              <div class="px-3 py-1.5 text-[11px] font-medium text-stone-400 dark:text-[#BBC7D3]/70">
+                データのバックアップ・移行
+              </div>
+              <button
+                id="export-txt-btn"
+                type="button"
+                class="w-full text-left px-3.5 py-2 hover:bg-stone-100 dark:hover:bg-[#262f3c] flex items-center gap-2.5 text-stone-700 dark:text-[#BBC7D3]"
+              >
+                <svg class="w-3.5 h-3.5 text-stone-400 dark:text-[#BBC7D3]/75" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                テキスト書き出し (.txt)
+              </button>
+              <button
+                id="export-json-btn"
+                type="button"
+                class="w-full text-left px-3.5 py-2 hover:bg-stone-100 dark:hover:bg-[#262f3c] flex items-center gap-2.5 text-stone-700 dark:text-[#BBC7D3]"
+              >
+                <svg class="w-3.5 h-3.5 text-stone-400 dark:text-[#BBC7D3]/75" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path>
+                </svg>
+                バックアップ保存 (.json)
+              </button>
+              <label
+                class="w-full text-left px-3.5 py-2 hover:bg-stone-100 dark:hover:bg-[#262f3c] flex items-center gap-2.5 text-stone-700 dark:text-[#BBC7D3] cursor-pointer"
+              >
+                <svg class="w-3.5 h-3.5 text-stone-400 dark:text-[#BBC7D3]/75" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                </svg>
+                バックアップ復元 (.json)
+                <input type="file" id="import-json-input" accept=".json" class="hidden" />
+              </label>
+              <div class="my-1 border-t border-stone-100 dark:border-slate-600"></div>
+              <button
+                id="open-paste-modal-btn"
+                type="button"
+                class="w-full text-left px-3.5 py-2 hover:bg-stone-100 dark:hover:bg-[#262f3c] flex items-center gap-2.5 text-stone-700 dark:text-[#BBC7D3]"
+              >
+                <svg class="w-3.5 h-3.5 text-stone-400 dark:text-[#BBC7D3]/75" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+                </svg>
+                一括テキスト取り込み
+              </button>
+              <div class="my-1 border-t border-stone-100 dark:border-slate-600"></div>
+              <button
+                id="scroll-top-btn"
+                type="button"
+                class="w-full text-left px-3.5 py-2 hover:bg-stone-100 dark:hover:bg-[#262f3c] flex items-center gap-2.5 text-stone-500 dark:text-[#BBC7D3]/85"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"></path>
+                </svg>
+                一番上へスクロール
+              </button>
+              <button
+                id="menu-scroll-bottom-btn"
+                type="button"
+                class="w-full text-left px-3.5 py-2 hover:bg-stone-100 dark:hover:bg-[#262f3c] flex items-center gap-2.5 text-stone-500 dark:text-[#BBC7D3]/85"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
+                </svg>
+                一番下へスクロール
+              </button>
+              <div class="my-1 border-t border-stone-100 dark:border-slate-600"></div>
+              <button
+                id="open-reset-all-btn"
+                type="button"
+                class="w-full text-left px-3.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 text-rose-600 dark:text-rose-400"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                </svg>
+                全データを初期化
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- メインノート領域（最大横幅 1000px） -->
+    <main class="max-w-[1000px] mx-auto px-4 sm:px-8 pt-6 pb-36">
+      <!-- ページタイトルヘッダー（直接編集可能） -->
+      <div class="mb-6 pb-3 border-b border-stone-200/80 dark:border-slate-600">
+        <input
+          type="text"
+          id="page-title-input"
+          placeholder="無題のページ"
+          class="w-full text-xl sm:text-2xl font-medium tracking-tight text-stone-800 dark:text-[#BBC7D3] bg-transparent outline-none placeholder-stone-300 dark:placeholder-[#BBC7D3]/40"
+        />
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400 dark:text-[#BBC7D3]/70 select-none">
+          <div class="flex items-center gap-2">
+            <span id="page-subtitle-stats" class="tabular-nums">0 ブロック · 合計 0 文字</span>
+            <span id="collapsed-count-badge" class="hidden px-1.5 py-0.5 rounded bg-stone-200/70 dark:bg-[#222a35] text-stone-600 dark:text-[#BBC7D3]/85 text-[10px] tabular-nums">
+              0 件格納中
+            </span>
+          </div>
+
+          <!-- 一括格納・一括展開コントロール -->
+          <div class="no-print flex items-center gap-1.5">
+            <button
+              id="collapse-all-btn"
+              type="button"
+              title="このページのすべてのブロックを2〜3行表示に格納します"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] transition-colors"
+            >
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path>
+              </svg>
+              <span>すべて格納</span>
+            </button>
+            <button
+              id="expand-all-btn"
+              type="button"
+              title="このページのすべてのブロックを展開します"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] transition-colors"
+            >
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+              </svg>
+              <span>すべて展開</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 検索ヒット件数表示バー -->
+      <div id="search-banner" class="hidden mb-6 px-3.5 py-2 rounded-lg bg-stone-200/60 dark:bg-[#222a35] border border-stone-300/60 dark:border-slate-500 text-xs text-stone-600 dark:text-[#BBC7D3] flex items-center justify-between">
+        <span id="search-result-text">検索結果</span>
+        <button id="reset-search-link" type="button" class="underline hover:text-stone-900 dark:hover:text-white">すべて表示に戻す</button>
+      </div>
+
+      <!-- メモブロック一覧コンテナ -->
+      <div id="blocks-container" class="space-y-4">
+        <!-- JavaScriptでブロックを描画 -->
+      </div>
+
+      <!-- 検索結果ゼロ時のメッセージ -->
+      <div id="empty-search-state" class="hidden py-16 text-center text-sm text-stone-400 dark:text-[#BBC7D3]/65">
+        このページ内に一致するブロックが見つかりませんでした。
+      </div>
+
+      <!-- 一番下の「＋ ここで区切る」アクションエリア -->
+      <div id="bottom-divider-action" class="no-print mt-10 pt-4">
+        <div class="relative flex items-center justify-center group">
+          <div class="absolute inset-0 flex items-center" aria-hidden="true">
+            <div class="w-full border-t border-dashed border-stone-300 dark:border-slate-500 group-hover:border-stone-400 dark:group-hover:border-slate-400 transition-colors"></div>
+          </div>
+          <button
+            id="add-block-btn"
+            type="button"
+            class="relative inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium text-stone-600 dark:text-[#BBC7D3] bg-paper-light dark:bg-[#1e2530] hover:bg-stone-100 dark:hover:bg-[#262f3d] border border-stone-300 dark:border-slate-500 hover:border-stone-400 dark:hover:border-slate-400 rounded-full shadow-sm transition-all duration-150 active:scale-95"
+          >
+            <svg class="w-4 h-4 text-stone-400 dark:text-[#BBC7D3]/85" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+            </svg>
+            <span>ここで区切る</span>
+          </button>
+        </div>
+        <p class="text-center text-[11px] text-stone-400 dark:text-[#BBC7D3]/65 mt-2.5">
+          ショートカット: <kbd class="px-1.5 py-0.5 bg-stone-200/70 dark:bg-[#222a35] dark:border dark:border-slate-500 rounded text-[10px]">Ctrl</kbd> + <kbd class="px-1.5 py-0.5 bg-stone-200/70 dark:bg-[#222a35] dark:border dark:border-slate-500 rounded text-[10px]">Enter</kbd> でも新しいブロックを追加できます
+        </p>
+      </div>
+    </main>
+  </div>
+
+  <!-- 右下フローティング「↓ 一番下へ」ボタン（上スクロール時のみ表示） -->
+  <button
+    id="floating-scroll-bottom-btn"
+    type="button"
+    title="一番下へ移動して最後のブロックを編集"
+    class="no-print fixed bottom-6 right-5 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-stone-700 dark:text-[#BBC7D3] bg-white/95 dark:bg-[#222a35]/95 hover:bg-stone-100 dark:hover:bg-[#2a3442] border border-stone-300/90 dark:border-slate-500 rounded-full shadow-md backdrop-blur-sm opacity-0 pointer-events-none translate-y-2 transition-all duration-200 active:scale-95"
+  >
+    <svg class="w-3.5 h-3.5 text-stone-500 dark:text-[#BBC7D3]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
+    </svg>
+    <span>一番下へ</span>
+  </button>
+
+  <!-- トースト通知（alert()の代替） -->
+  <div
+    id="toast"
+    class="fixed bottom-16 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 bg-stone-800 dark:bg-[#BBC7D3] text-white dark:text-[#14181e] text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"
+  >
+    通知メッセージ
+  </div>
+
+  <!-- ブロック削除・結合確認モーダル（confirm()の代替） -->
+  <div id="delete-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#1c222b] border border-stone-200 dark:border-slate-500 rounded-2xl max-w-sm w-full p-5 shadow-xl">
+      <h3 class="text-sm font-medium text-stone-800 dark:text-[#BBC7D3] mb-2">このブロックを削除しますか？</h3>
+      <p class="text-xs text-stone-500 dark:text-[#BBC7D3]/80 leading-relaxed mb-5">
+        このブロック内の文章も一緒に削除されます。前のブロックと文章を繋げたい場合は「上のブロックと結合」も選べます。
+      </p>
+      <div class="flex flex-col sm:flex-row justify-end gap-2">
+        <button id="cancel-delete-btn" type="button" class="px-3.5 py-2 text-xs text-stone-600 dark:text-[#BBC7D3] hover:bg-stone-100 dark:hover:bg-[#262f3c] rounded-lg transition-colors">
+          キャンセル
+        </button>
+        <button id="merge-up-btn" type="button" class="px-3.5 py-2 text-xs text-stone-700 dark:text-[#BBC7D3] bg-stone-100 dark:bg-[#242c37] hover:bg-stone-200 dark:hover:bg-[#2d3745] border border-stone-200 dark:border-slate-500 rounded-lg transition-colors">
+          上のブロックと結合
+        </button>
+        <button id="confirm-delete-btn" type="button" class="px-3.5 py-2 text-xs text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors">
+          削除する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ページ削除確認モーダル -->
+  <div id="delete-page-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#1c222b] border border-stone-200 dark:border-slate-500 rounded-2xl max-w-sm w-full p-5 shadow-xl">
+      <h3 class="text-sm font-medium text-stone-800 dark:text-[#BBC7D3] mb-2">ページを削除しますか？</h3>
+      <p id="delete-page-desc" class="text-xs text-stone-500 dark:text-[#BBC7D3]/80 leading-relaxed mb-5">
+        このページ内のすべてのブロックと文章が削除されます。この操作は取り消せません。
+      </p>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-delete-page-btn" type="button" class="px-3.5 py-2 text-xs text-stone-600 dark:text-[#BBC7D3] hover:bg-stone-100 dark:hover:bg-[#262f3c] rounded-lg transition-colors">
+          キャンセル
+        </button>
+        <button id="confirm-delete-page-btn" type="button" class="px-3.5 py-2 text-xs text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors">
+          ページを削除
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全データ初期化確認モーダル -->
+  <div id="reset-all-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#1c222b] border border-stone-200 dark:border-slate-500 rounded-2xl max-w-sm w-full p-5 shadow-xl">
+      <h3 class="text-sm font-medium text-rose-600 dark:text-rose-400 mb-2">全データを初期化しますか？</h3>
+      <p class="text-xs text-stone-500 dark:text-[#BBC7D3]/80 leading-relaxed mb-5">
+        すべてのページとブロックのデータが完全に消去され、初期状態に戻ります。必要であれば先に「バックアップ保存 (.json)」を行ってください。
+      </p>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-reset-all-btn" type="button" class="px-3.5 py-2 text-xs text-stone-600 dark:text-[#BBC7D3] hover:bg-stone-100 dark:hover:bg-[#262f3c] rounded-lg transition-colors">
+          キャンセル
+        </button>
+        <button id="confirm-reset-all-btn" type="button" class="px-3.5 py-2 text-xs text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors">
+          すべて初期化する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 一括テキスト取り込みモーダル -->
+  <div id="paste-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-[#1c222b] border border-stone-200 dark:border-slate-500 rounded-2xl max-w-lg w-full p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-medium text-stone-800 dark:text-[#BBC7D3]">一括テキスト取り込み</h3>
+        <button id="close-paste-modal-btn" type="button" class="text-stone-400 hover:text-stone-600 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] p-1">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <p class="text-xs text-stone-500 dark:text-[#BBC7D3]/80 leading-relaxed mb-3">
+        OneNoteや他アプリの長文メモを貼り付けて、複数のブロックに分割してこのページの末尾へ一括追加できます。
+      </p>
+      <div class="flex items-center gap-4 mb-2.5 text-xs text-stone-600 dark:text-[#BBC7D3]/85">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="paste-split-mode" value="blankline" checked class="accent-stone-700 dark:accent-slate-400" />
+          <span>空行（1行以上の空白行）で分割</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="paste-split-mode" value="divider" class="accent-stone-700 dark:accent-slate-400" />
+          <span>「---」の行で分割</span>
+        </label>
+      </div>
+      <textarea
+        id="bulk-paste-textarea"
+        rows="8"
+        placeholder="ここにこれまでのメモを貼り付け...&#10;&#10;空行で区切られた段落ごとに別々のブロックとして取り込まれます。"
+        class="w-full p-3 text-xs leading-relaxed bg-stone-50 dark:bg-[#14181e] text-stone-800 dark:text-[#BBC7D3] border border-stone-200 dark:border-slate-500 rounded-xl outline-none focus:border-stone-400 dark:focus:border-slate-400 placeholder-stone-400 dark:placeholder-[#BBC7D3]/45 mb-4"
+      ></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-paste-btn" type="button" class="px-4 py-2 text-xs text-stone-600 dark:text-[#BBC7D3] hover:bg-stone-100 dark:hover:bg-[#262f3c] rounded-lg">
+          キャンセル
+        </button>
+        <button id="execute-paste-btn" type="button" class="px-4 py-2 text-xs text-white bg-stone-800 dark:bg-[#BBC7D3] dark:text-[#14181e] hover:bg-stone-700 dark:hover:bg-slate-200 rounded-lg font-medium">
+          このページの末尾に追加する
+        </button>
+      </div>
+    </div>
+  </div>
+  
+    <script>
+    /**
+     * 区切りメモ帳 (Kugiri Memo) 完全版スクリプト
+     */
+
+    const LEGACY_KEYS = ['kugiri_memo_v1', 'kugiri_memo_blocks_v1'];
+    const STORAGE_KEY = 'kugiri_memo_pages_v2';
+    const SETTINGS_KEY = 'kugiri_memo_settings_v1';
+    
+    // GASのウェブアプリURLを設定
+    const GAS_SYNC_URL = 'https://script.google.com/macros/s/あなたのデプロイID/exec';
+    const SYNC_META_KEY = 'kugiri_memo_last_sync_at';
+
+    let cloudSaveTimer = null;
+
+    // アプリケーション状態
+    let pages = [];
+    let activePageId = null;
+    let settings = {
+      darkMode: false,
+      excludeWhitespace: true,
+      sidebarOpen: window.innerWidth >= 1024
+    };
+    let searchQuery = '';
+    let pendingDeleteBlockId = null;
+    let pendingDeletePageId = null;
+    let saveTimeout = null;
+    let isComposingIME = false;
+
+    // ドラッグ＆ドロップ並べ替え用状態
+    let draggedBlockId = null;
+    let dropTargetBlockId = null;
+    let dropPosition = null; // 'top' | 'bottom'
+
+    // DOM要素参照
+    const sidebar = document.getElementById('sidebar');
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+    const mainWrapper = document.getElementById('main-wrapper');
+    const toggleSidebarBtn = document.getElementById('toggle-sidebar-btn');
+    const closeSidebarBtn = document.getElementById('close-sidebar-btn');
+    const addPageBtn = document.getElementById('add-page-btn');
+    const pagesListEl = document.getElementById('pages-list');
+    const allPagesCountEl = document.getElementById('all-pages-count');
+    const allPagesTotalStatsEl = document.getElementById('all-pages-total-stats');
+
+    const headerPageTitleEl = document.getElementById('header-page-title');
+    const pageTitleInput = document.getElementById('page-title-input');
+    const pageSubtitleStatsEl = document.getElementById('page-subtitle-stats');
+    const collapsedCountBadgeEl = document.getElementById('collapsed-count-badge');
+    const collapseAllBtn = document.getElementById('collapse-all-btn');
+    const expandAllBtn = document.getElementById('expand-all-btn');
+
+    const blocksContainer = document.getElementById('blocks-container');
+    const addBlockBtn = document.getElementById('add-block-btn');
+    const saveStatusEl = document.getElementById('save-status');
+    const totalStatsEl = document.getElementById('total-stats');
+    const searchInput = document.getElementById('search-input');
+    const clearSearchBtn = document.getElementById('clear-search-btn');
+    const searchBanner = document.getElementById('search-banner');
+    const searchResultText = document.getElementById('search-result-text');
+    const resetSearchLink = document.getElementById('reset-search-link');
+    const emptySearchState = document.getElementById('empty-search-state');
+    const themeToggleBtn = document.getElementById('theme-toggle');
+    const toggleCountModeBtn = document.getElementById('toggle-count-mode');
+    const countModeLabel = document.getElementById('count-mode-label');
+    const menuBtn = document.getElementById('menu-btn');
+    const menuDropdown = document.getElementById('menu-dropdown');
+    const toastEl = document.getElementById('toast');
+
+    const headerScrollBottomBtn = document.getElementById('header-scroll-bottom-btn');
+    const floatingScrollBottomBtn = document.getElementById('floating-scroll-bottom-btn');
+    const menuScrollBottomBtn = document.getElementById('menu-scroll-bottom-btn');
+
+    const deleteModal = document.getElementById('delete-modal');
+    const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
+    const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
+    const mergeUpBtn = document.getElementById('merge-up-btn');
+
+    const deletePageModal = document.getElementById('delete-page-modal');
+    const deletePageDesc = document.getElementById('delete-page-desc');
+    const cancelDeletePageBtn = document.getElementById('cancel-delete-page-btn');
+    const confirmDeletePageBtn = document.getElementById('confirm-delete-page-btn');
+
+    const resetAllModal = document.getElementById('reset-all-modal');
+    const openResetAllBtn = document.getElementById('open-reset-all-btn');
+    const cancelResetAllBtn = document.getElementById('cancel-reset-all-btn');
+    const confirmResetAllBtn = document.getElementById('confirm-reset-all-btn');
+
+    const pasteModal = document.getElementById('paste-modal');
+    const openPasteModalBtn = document.getElementById('open-paste-modal-btn');
+    const closePasteModalBtn = document.getElementById('close-paste-modal-btn');
+    const cancelPasteBtn = document.getElementById('cancel-paste-btn');
+    const executePasteBtn = document.getElementById('execute-paste-btn');
+    const bulkPasteTextarea = document.getElementById('bulk-paste-textarea');
+
+    /**
+     * 現在日時（YYYY/MM/DD (曜日) HH:mm）を生成
+     */
+    function formatNow() {
+      const d = new Date();
+      const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const day = weekdays[d.getDay()];
+      const hh = String(d.getHours()).padStart(2, '0');
+      const min = String(d.getMinutes()).padStart(2, '0');
+      return `${yyyy}/${mm}/${dd} (${day}) ${hh}:${min}`;
+    }
+
+    /**
+     * 一意ID生成
+     */
+    function generateId(prefix = 'blk') {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    }
+
+    /**
+     * アクティブページを取得
+     */
+    function getActivePage() {
+      let page = pages.find(p => p.id === activePageId);
+      if (!page && pages.length > 0) {
+        page = pages[0];
+        activePageId = page.id;
+      }
+      return page;
+    }
+
+    /**
+     * 文字数カウント
+     */
+    function countChars(text) {
+      if (!text) return 0;
+      if (settings.excludeWhitespace) {
+        return text.replace(/\s+/g, '').length;
+      }
+      return text.length;
+    }
+
+    /**
+     * トースト通知を表示
+     */
+    let toastTimer = null;
+    function showToast(message) {
+      toastEl.textContent = message;
+      toastEl.classList.remove('opacity-0', 'translate-y-2');
+      toastEl.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('opacity-100', 'translate-y-0');
+        toastEl.classList.add('opacity-0', 'translate-y-2');
+      }, 2600);
+    }
+
+    /**
+     * 初期サンプルページの生成
+     */
+    function createInitialPage() {
+      return {
+        id: generateId('page'),
+        title: 'メモ',
+        blocks: [
+          {
+            id: generateId('blk'),
+            timestamp: formatNow(),
+            collapsed: false,
+            content: 'ここにいつものように自由にメモを書き連ねていけます。\n\n下にスクロールして「ここで区切る」を押すと、新しい区切り線と控えめな日時が入り、文字数もブロックごとに自動でカウントされます。\n各ブロック左上の矢印（▼）やページ上部の「すべて格納 / すべて展開」で2〜3行表示に折り畳んだり、左上の「⋮⋮」ハンドルや右上の「↑↓」ボタンで自由に並べ替えたりできます。'
+          }
+        ]
+      };
+    }
+
+    /**
+     * データ読み込み・旧バージョン自動移行
+     */
+    function loadData() {
+      try {
+        const savedSettings = localStorage.getItem(SETTINGS_KEY);
+        if (savedSettings) {
+          settings = { ...settings, ...JSON.parse(savedSettings) };
+        }
+        applyTheme();
+        updateCountModeUI();
+        applySidebarState();
+
+        const savedPagesData = localStorage.getItem(STORAGE_KEY);
+        if (savedPagesData) {
+          const parsed = JSON.parse(savedPagesData);
+          if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+            pages = parsed.pages.map(p => ({
+              id: p.id || generateId('page'),
+              title: typeof p.title === 'string' ? p.title : '無題のページ',
+              blocks: Array.isArray(p.blocks)
+                ? p.blocks.map(b => ({
+                    id: b.id || generateId('blk'),
+                    timestamp: b.timestamp || formatNow(),
+                    collapsed: Boolean(b.collapsed),
+                    content: typeof b.content === 'string' ? b.content : ''
+                  }))
+                : []
+            }));
+            activePageId = pages.some(p => p.id === parsed.activePageId) ? parsed.activePageId : pages[0].id;
+          }
+        } else {
+          // 旧バージョン（単一ページデータ kugiri_memo_v1 等）の自動移行
+          for (const legacyKey of LEGACY_KEYS) {
+            const legacyRaw = localStorage.getItem(legacyKey);
+            if (legacyRaw) {
+              const legacyParsed = JSON.parse(legacyRaw);
+              const legacyBlocks = Array.isArray(legacyParsed) ? legacyParsed : legacyParsed.blocks;
+              if (Array.isArray(legacyBlocks) && legacyBlocks.length > 0) {
+                const migratedPageId = generateId('page');
+                pages = [
+                  {
+                    id: migratedPageId,
+                    title: 'メモ',
+                    blocks: legacyBlocks.map(b => ({
+                      id: b.id || generateId('blk'),
+                      timestamp: b.timestamp || formatNow(),
+                      collapsed: Boolean(b.collapsed),
+                      content: typeof b.content === 'string' ? b.content : ''
+                    }))
+                  }
+                ];
+                activePageId = migratedPageId;
+                saveDataImmediate();
+                break;
+              }
+            }
+          }
+        }
+      } catch (e) {
+        console.error('データの読み込みエラー:', e);
+      }
+
+      if (!Array.isArray(pages) || pages.length === 0) {
+        const initialPage = createInitialPage();
+        pages = [initialPage];
+        activePageId = initialPage.id;
+        saveDataImmediate();
+      }
+    }
+
+    /**
+     * デバウンス付き自動保存
+     */
+    function scheduleSave() {
+      saveStatusEl.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+        <span class="hidden sm:inline">入力中...</span>
+      `;
+      clearTimeout(saveTimeout);
+      saveTimeout = setTimeout(() => {
+        saveDataImmediate();
+      }, 400);
+    }
+
+    /**
+     * localStorage へ即時保存
+     */
+    function saveDataImmediate() {
+      try {
+        const payload = {
+          activePageId: activePageId,
+          pages: pages
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+          <span class="hidden sm:inline">保存済み</span>
+        `;
+      } catch (e) {
+        saveStatusEl.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+          <span class="hidden sm:inline">保存エラー</span>
+        `;
+        showToast('ブラウザの保存容量の上限に達した可能性があります。バックアップを保存してください。');
+      }
+    }
+
+    // クラウドから最新データを取得
+    async function loadFromCloud() {
+      if (!GAS_SYNC_URL || GAS_SYNC_URL.includes('あなたのデプロイID')) return null;
+      try {
+        const res = await fetch(GAS_SYNC_URL, { method: 'GET', cache: 'no-store' });
+        const json = await res.json();
+        if (!json.ok || json.empty || !json.data) return null;
+        return {
+          updatedAt: json.updatedAt,
+          data: json.data
+        };
+      } catch (err) {
+        console.warn('クラウド読み込みに失敗しました（オフラインまたは通信待ち）:', err);
+        return null;
+      }
+    }
+
+    // クラウドへデータを保存（複数セル分割で自動保存）
+    async function saveToCloud(dataObj) {
+      if (!GAS_SYNC_URL || GAS_SYNC_URL.includes('あなたのデプロイID')) return false;
+      try {
+        const nowIso = new Date().toISOString();
+        const res = await fetch(GAS_SYNC_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            updatedAt: nowIso,
+            data: dataObj
+          })
+        });
+        const json = await res.json();
+        if (json.ok) {
+          localStorage.setItem(SYNC_META_KEY, nowIso);
+          return true;
+        }
+        return false;
+      } catch (err) {
+        console.warn('クラウド保存に失敗しました:', err);
+        return false;
+      }
+    }
+
+    // 入力中は2秒待ってからまとめてクラウド送信（GASの実行回数節約）
+    function scheduleCloudSave(getLatestDataFn) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = setTimeout(() => {
+        saveToCloud(getLatestDataFn());
+      }, 2000);
+    }
+
+    /**
+     * サイドバーの開閉反映
+     */
+    function applySidebarState() {
+      const isDesktop = window.innerWidth >= 1024;
+      if (settings.sidebarOpen) {
+        sidebar.classList.remove('-translate-x-full');
+        if (isDesktop) {
+          mainWrapper.classList.add('lg:ml-64');
+          sidebarBackdrop.classList.add('hidden');
+        } else {
+          mainWrapper.classList.remove('lg:ml-64');
+          sidebarBackdrop.classList.remove('hidden');
+        }
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        mainWrapper.classList.remove('lg:ml-64');
+        sidebarBackdrop.classList.add('hidden');
+      }
+    }
+
+    function toggleSidebar(forceState = null) {
+      settings.sidebarOpen = forceState !== null ? forceState : !settings.sidebarOpen;
+      applySidebarState();
+      saveDataImmediate();
+    }
+
+    toggleSidebarBtn.addEventListener('click', () => toggleSidebar());
+    closeSidebarBtn.addEventListener('click', () => toggleSidebar(false));
+    sidebarBackdrop.addEventListener('click', () => toggleSidebar(false));
+
+    /**
+     * サイドバー内のページ一覧＆全ページ合計を描画
+     */
+    function renderPagesSidebar() {
+      pagesListEl.innerHTML = '';
+
+      let allBlocksSum = 0;
+      let allCharsSum = 0;
+
+      pages.forEach((page, index) => {
+        const isActive = page.id === activePageId;
+        const pageBlockCount = page.blocks.length;
+        const pageCharCount = page.blocks.reduce((sum, b) => sum + countChars(b.content), 0);
+
+        allBlocksSum += pageBlockCount;
+        allCharsSum += pageCharCount;
+
+        const itemEl = document.createElement('div');
+        itemEl.className = `group flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl cursor-pointer transition-colors ${
+          isActive
+            ? 'bg-white dark:bg-[#222a35] text-stone-900 dark:text-[#BBC7D3] shadow-2xs border border-stone-200/80 dark:border-slate-500'
+            : 'text-stone-600 dark:text-[#BBC7D3]/75 hover:bg-stone-200/60 dark:hover:bg-[#1e2530]'
+        }`;
+
+        const infoDiv = document.createElement('div');
+        infoDiv.className = 'min-w-0 flex-1 py-0.5';
+        infoDiv.addEventListener('click', () => {
+          switchPage(page.id);
+          if (window.innerWidth < 1024) {
+            toggleSidebar(false);
+          }
+        });
+
+        const titleDiv = document.createElement('div');
+        titleDiv.className = `text-xs truncate ${isActive ? 'font-medium' : ''}`;
+        titleDiv.textContent = page.title.trim() || '無題のページ';
+
+        const metaDiv = document.createElement('div');
+        metaDiv.className = 'text-[10px] text-stone-400 dark:text-[#BBC7D3]/65 mt-0.5 tabular-nums';
+        metaDiv.textContent = `${pageBlockCount} ブロック · ${pageCharCount.toLocaleString()} 文字`;
+
+        infoDiv.appendChild(titleDiv);
+        infoDiv.appendChild(metaDiv);
+        itemEl.appendChild(infoDiv);
+
+        // ページ上下並び替え（↑↓）＆削除ボタン
+        const actionsDiv = document.createElement('div');
+        actionsDiv.className = 'flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0';
+
+        if (index > 0) {
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.title = 'ページを上へ移動';
+          upBtn.className = 'p-1 text-stone-400 hover:text-stone-700 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] rounded';
+          upBtn.innerHTML = `<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>`;
+          upBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            movePage(index, index - 1);
+          });
+          actionsDiv.appendChild(upBtn);
+        }
+
+        if (index < pages.length - 1) {
+          const downBtn = document.createElement('button');
+          downBtn.type = 'button';
+          downBtn.title = 'ページを下へ移動';
+          downBtn.className = 'p-1 text-stone-400 hover:text-stone-700 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] rounded';
+          downBtn.innerHTML = `<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>`;
+          downBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            movePage(index, index + 1);
+          });
+          actionsDiv.appendChild(downBtn);
+        }
+
+        if (pages.length > 1) {
+          const delPageBtn = document.createElement('button');
+          delPageBtn.type = 'button';
+          delPageBtn.title = 'このページを削除';
+          delPageBtn.className = 'p-1 text-stone-400 hover:text-rose-500 dark:text-[#BBC7D3]/65 dark:hover:text-rose-400 rounded';
+          delPageBtn.innerHTML = `<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>`;
+          delPageBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openDeletePageModal(page.id);
+          });
+          actionsDiv.appendChild(delPageBtn);
+        }
+
+        itemEl.appendChild(actionsDiv);
+        pagesListEl.appendChild(itemEl);
+      });
+
+      allPagesCountEl.textContent = `全 ${pages.length} ページ`;
+      allPagesTotalStatsEl.textContent = `全ページ合計: ${allBlocksSum.toLocaleString()} ブロック · ${allCharsSum.toLocaleString()} 文字`;
+    }
+
+    /**
+     * ページの切り替え（切り替え時は一番下まで自動スクロール）
+     */
+    function switchPage(pageId) {
+      if (activePageId === pageId) return;
+      activePageId = pageId;
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage({ scrollToBottomInitial: true });
+    }
+
+    /**
+     * 新しいページの追加
+     */
+    function addNewPage() {
+      const newPageId = generateId('page');
+      const newPage = {
+        id: newPageId,
+        title: `新しいページ ${pages.length + 1}`,
+        blocks: [
+          {
+            id: generateId('blk'),
+            timestamp: formatNow(),
+            collapsed: false,
+            content: ''
+          }
+        ]
+      };
+      pages.push(newPage);
+      activePageId = newPageId;
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage();
+
+      if (window.innerWidth < 1024) {
+        toggleSidebar(false);
+      }
+      requestAnimationFrame(() => {
+        pageTitleInput.focus();
+        pageTitleInput.select();
+      });
+      showToast('新しいページを追加しました');
+    }
+
+    addPageBtn.addEventListener('click', addNewPage);
+
+    /**
+     * ページの並び替え
+     */
+    function movePage(fromIndex, toIndex) {
+      if (toIndex < 0 || toIndex >= pages.length) return;
+      const [moved] = pages.splice(fromIndex, 1);
+      pages.splice(toIndex, 0, moved);
+      saveDataImmediate();
+      renderPagesSidebar();
+    }
+
+    /**
+     * ページ削除確認モーダル
+     */
+    function openDeletePageModal(pageId) {
+      const target = pages.find(p => p.id === pageId);
+      if (!target) return;
+      pendingDeletePageId = pageId;
+      const title = target.title.trim() || '無題のページ';
+      deletePageDesc.textContent = `「${title}」内のすべてのブロックと文章が削除されます。この操作は取り消せません。`;
+      deletePageModal.classList.remove('hidden');
+    }
+
+    function closeDeletePageModal() {
+      pendingDeletePageId = null;
+      deletePageModal.classList.add('hidden');
+    }
+
+    cancelDeletePageBtn.addEventListener('click', closeDeletePageModal);
+
+    confirmDeletePageBtn.addEventListener('click', () => {
+      if (!pendingDeletePageId || pages.length <= 1) return;
+      const idx = pages.findIndex(p => p.id === pendingDeletePageId);
+      if (idx !== -1) {
+        pages.splice(idx, 1);
+        if (activePageId === pendingDeletePageId) {
+          const nextPage = pages[Math.max(0, idx - 1)];
+          activePageId = nextPage.id;
+        }
+        saveDataImmediate();
+        renderPagesSidebar();
+        renderActivePage({ scrollToBottomInitial: true });
+        showToast('ページを削除しました');
+      }
+      closeDeletePageModal();
+    });
+
+    /**
+     * 全データ初期化確認モーダル
+     */
+    openResetAllBtn.addEventListener('click', () => {
+      menuDropdown.classList.add('hidden');
+      resetAllModal.classList.remove('hidden');
+    });
+
+    cancelResetAllBtn.addEventListener('click', () => {
+      resetAllModal.classList.add('hidden');
+    });
+
+    confirmResetAllBtn.addEventListener('click', () => {
+      const initialPage = createInitialPage();
+      pages = [initialPage];
+      activePageId = initialPage.id;
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage({ scrollToBottomInitial: true });
+      resetAllModal.classList.add('hidden');
+      showToast('すべてのデータを初期化しました');
+    });
+
+    /**
+     * ページタイトル編集
+     */
+    pageTitleInput.addEventListener('input', () => {
+      const page = getActivePage();
+      if (!page) return;
+      page.title = pageTitleInput.value;
+      headerPageTitleEl.textContent = page.title.trim() || '無題のページ';
+      renderPagesSidebar();
+      scheduleSave();
+    });
+
+    /**
+     * テキストエリアの高さ自動調整（スクロールジャンプ完全防止）
+     * height='auto' にする直前に window.scrollY を退避し、高さ再設定直後に元の位置を復元
+     */
+    function autoResizeTextarea(textarea) {
+      const savedScrollY = window.scrollY;
+      textarea.style.height = 'auto';
+      const newHeight = Math.max(72, textarea.scrollHeight);
+      textarea.style.height = newHeight + 'px';
+      if (window.scrollY !== savedScrollY) {
+        window.scrollTo(0, savedScrollY);
+      }
+    }
+
+    /**
+     * 長文・日本語IME確定時のカーソル穏やか追従
+     * カーソルが画面最下部ギリギリ（下端から120px以内）にある場合のみ下に余白を保つよう追従
+     */
+    function ensureCaretComfortMargin(textarea) {
+      if (document.activeElement !== textarea) return;
+
+      const rect = textarea.getBoundingClientRect();
+      const selectionEnd = textarea.selectionEnd ?? textarea.value.length;
+      const totalLen = textarea.value.length;
+
+      const textBeforeCaret = textarea.value.slice(0, selectionEnd);
+      const linesBefore = textBeforeCaret.split('\n').length;
+      const totalLines = Math.max(1, textarea.value.split('\n').length);
+      const ratio = totalLen === 0 ? 1 : Math.min(1, Math.max(0, linesBefore / totalLines));
+      const estimatedCaretViewportY = rect.top + rect.height * ratio;
+
+      const bottomComfortThreshold = window.innerHeight - 120;
+      if (estimatedCaretViewportY > bottomComfortThreshold) {
+        const delta = estimatedCaretViewportY - bottomComfortThreshold;
+        window.scrollBy({
+          top: delta,
+          behavior: 'instant'
+        });
+      }
+    }
+
+    /**
+     * 現在のページの総文字数・ブロック数・格納件数および一括ボタン状態を更新
+     */
+    function updateTotalStats() {
+      const page = getActivePage();
+      if (!page) return;
+      const totalBlocks = page.blocks.length;
+      const totalChars = page.blocks.reduce((sum, b) => sum + countChars(b.content), 0);
+      const collapsedCount = page.blocks.filter(b => Boolean(b.collapsed)).length;
+
+      const statsText = `${totalBlocks} ブロック · 合計 ${totalChars.toLocaleString()} 文字`;
+      totalStatsEl.textContent = statsText;
+      pageSubtitleStatsEl.textContent = statsText;
+
+      if (collapsedCount > 0) {
+        collapsedCountBadgeEl.textContent = `${collapsedCount} 件格納中`;
+        collapsedCountBadgeEl.classList.remove('hidden');
+      } else {
+        collapsedCountBadgeEl.classList.add('hidden');
+      }
+
+      const allCollapsed = totalBlocks > 0 && collapsedCount === totalBlocks;
+      const hasCollapsed = collapsedCount > 0;
+
+      if (allCollapsed) {
+        collapseAllBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] border-transparent text-stone-300 dark:text-[#BBC7D3]/35 cursor-default';
+        collapseAllBtn.disabled = true;
+      } else {
+        collapseAllBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] bg-white/80 dark:bg-[#1c222b] border-stone-200/90 dark:border-slate-500/80 text-stone-600 dark:text-[#BBC7D3] hover:bg-stone-100 dark:hover:bg-[#262f3c] transition-colors cursor-pointer';
+        collapseAllBtn.disabled = false;
+      }
+
+      if (!hasCollapsed) {
+        expandAllBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] border-transparent text-stone-300 dark:text-[#BBC7D3]/35 cursor-default';
+        expandAllBtn.disabled = true;
+      } else {
+        expandAllBtn.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] bg-stone-800 dark:bg-[#222a35] border-stone-800 dark:border-slate-400 text-white dark:text-[#BBC7D3] hover:bg-stone-700 dark:hover:bg-[#2b3544] font-medium transition-colors cursor-pointer';
+        expandAllBtn.disabled = false;
+      }
+    }
+
+    /**
+     * 個別ブロックの折り畳み／展開切り替え（スクロール位置の視覚的維持付き）
+     * クリックしたブロックの画面上端からの相対位置（getBoundingClientRect().top）を前後で比較・補正し、
+     * 下部のブロックを格納/展開しても上へスクロールされないようにする
+     */
+    function toggleBlockCollapse(blockId, focusAfterExpand = false) {
+      const page = getActivePage();
+      if (!page) return;
+      const block = page.blocks.find(b => b.id === blockId);
+      if (!block) return;
+
+      // 再描画前の対象ブロックの画面上端からの相対座標を記録
+      const targetElBefore = blocksContainer.querySelector(`article[data-id="${blockId}"]`);
+      const anchorTopBefore = targetElBefore ? targetElBefore.getBoundingClientRect().top : null;
+
+      block.collapsed = !block.collapsed;
+      saveDataImmediate();
+      renderActivePage({
+        focusBlockId: focusAfterExpand && !block.collapsed ? block.id : null,
+        anchorBlockId: blockId,
+        anchorTopBefore: anchorTopBefore
+      });
+    }
+
+    /**
+     * 全ブロック一括格納・一括展開
+     */
+    function setAllBlocksCollapsed(shouldCollapse) {
+      const page = getActivePage();
+      if (!page || page.blocks.length === 0) return;
+
+      let changed = false;
+      page.blocks.forEach(b => {
+        if (Boolean(b.collapsed) !== shouldCollapse) {
+          b.collapsed = shouldCollapse;
+          changed = true;
+        }
+      });
+
+      if (!changed) return;
+
+      saveDataImmediate();
+      renderActivePage();
+      showToast(
+        shouldCollapse
+          ? `全 ${page.blocks.length} ブロックを格納しました`
+          : `全 ${page.blocks.length} ブロックを展開しました`
+      );
+    }
+
+    collapseAllBtn.addEventListener('click', () => setAllBlocksCollapsed(true));
+    expandAllBtn.addEventListener('click', () => setAllBlocksCollapsed(false));
+
+    /**
+     * ブロックの並べ替え（↑ / ↓ ボタン用：1つ上または1つ下と入れ替え）
+     */
+    function moveBlockByOffset(blockId, offset) {
+      const page = getActivePage();
+      if (!page) return;
+      const currentIndex = page.blocks.findIndex(b => b.id === blockId);
+      if (currentIndex === -1) return;
+
+      const targetIndex = currentIndex + offset;
+      if (targetIndex < 0 || targetIndex >= page.blocks.length) return;
+
+      const savedScrollY = window.scrollY;
+      const [movedBlock] = page.blocks.splice(currentIndex, 1);
+      page.blocks.splice(targetIndex, 0, movedBlock);
+
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage();
+
+      requestAnimationFrame(() => {
+        window.scrollTo(0, savedScrollY);
+        const movedEl = blocksContainer.querySelector(`article[data-id="${blockId}"]`);
+        if (movedEl) {
+          movedEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+      showToast(offset < 0 ? 'ブロックを1つ上へ移動しました' : 'ブロックを1つ下へ移動しました');
+    }
+
+    /**
+     * ブロックの並べ替え（ドラッグ＆ドロップ用：任意位置へ挿入）
+     */
+    function reorderBlockByDrop(sourceId, targetId, position) {
+      const page = getActivePage();
+      if (!page || !sourceId || !targetId || sourceId === targetId) return;
+
+      const sourceIndex = page.blocks.findIndex(b => b.id === sourceId);
+      if (sourceIndex === -1) return;
+
+      const savedScrollY = window.scrollY;
+      const [movedBlock] = page.blocks.splice(sourceIndex, 1);
+
+      let targetIndex = page.blocks.findIndex(b => b.id === targetId);
+      if (targetIndex === -1) {
+        page.blocks.splice(sourceIndex, 0, movedBlock);
+        return;
+      }
+
+      if (position === 'bottom') {
+        targetIndex += 1;
+      }
+      page.blocks.splice(targetIndex, 0, movedBlock);
+
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage();
+
+      requestAnimationFrame(() => {
+        window.scrollTo(0, savedScrollY);
+      });
+      showToast('ブロックの順序を並べ替えました');
+    }
+
+    /**
+     * ドロップガイドラインのクリア
+     */
+    function clearAllDropIndicators() {
+      blocksContainer.querySelectorAll('article').forEach(el => {
+        el.classList.remove('drop-indicator-top', 'drop-indicator-bottom', 'opacity-40');
+      });
+    }
+
+    /**
+     * 現在選択中のページ（タイトル＋ブロック一覧）を描画
+     * @param {Object} options
+     *   - focusBlockId: 描画後にフォーカスするブロックID
+     *   - scrollToBottomInitial: 初期表示・ページ切替時に最下部へスクロールするか
+     *   - anchorBlockId: 折り畳み/展開時に画面上の位置を維持したいブロックID
+     *   - anchorTopBefore: 折り畳み/展開前の画面上端からの距離(px)
+     */
+    function renderActivePage(options = {}) {
+      const {
+        focusBlockId = null,
+        scrollToBottomInitial = false,
+        anchorBlockId = null,
+        anchorTopBefore = null
+      } = options;
+
+      const page = getActivePage();
+      if (!page) return;
+
+      // DOM再構築中にページ全体の高さが一瞬縮んでブラウザが勝手にスクロールするのを防ぐため、現在の高さを一時保持
+      const prevContainerMinHeight = blocksContainer.offsetHeight;
+      if (prevContainerMinHeight > 0 && !scrollToBottomInitial) {
+        blocksContainer.style.minHeight = prevContainerMinHeight + 'px';
+      }
+
+      pageTitleInput.value = page.title;
+      headerPageTitleEl.textContent = page.title.trim() || '無題のページ';
+
+      blocksContainer.innerHTML = '';
+      const query = searchQuery.trim().toLowerCase();
+      const isSearching = Boolean(query);
+
+      const filteredBlocks = isSearching
+        ? page.blocks.filter(b =>
+            b.content.toLowerCase().includes(query) ||
+            b.timestamp.toLowerCase().includes(query)
+          )
+        : page.blocks;
+
+      if (isSearching) {
+        searchBanner.classList.remove('hidden');
+        searchResultText.textContent = `「${searchQuery}」に一致: ${filteredBlocks.length} ブロック / 全 ${page.blocks.length} ブロック`;
+      } else {
+        searchBanner.classList.add('hidden');
+      }
+
+      if (filteredBlocks.length === 0) {
+        emptySearchState.classList.remove('hidden');
+      } else {
+        emptySearchState.classList.add('hidden');
+      }
+
+      const renderedTextareas = [];
+      const canReorder = !isSearching && page.blocks.length > 1;
+
+      filteredBlocks.forEach((block, index) => {
+        const isCollapsed = Boolean(block.collapsed);
+        const actualIndex = page.blocks.findIndex(b => b.id === block.id);
+
+        // ブロック全体（背景色は変えず、textareaフォーカス時のみ色を変える）
+        const blockEl = document.createElement('article');
+        blockEl.className = 'group relative rounded-xl transition-shadow duration-150';
+        blockEl.dataset.id = block.id;
+
+        // ドラッグ＆ドロップ受け入れイベント（検索中でない場合のみ有効）
+        if (canReorder) {
+          blockEl.addEventListener('dragover', (e) => {
+            if (!draggedBlockId || draggedBlockId === block.id) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+
+            const rect = blockEl.getBoundingClientRect();
+            const midpoint = rect.top + rect.height / 2;
+            const pos = e.clientY < midpoint ? 'top' : 'bottom';
+
+            if (dropTargetBlockId !== block.id || dropPosition !== pos) {
+              blocksContainer.querySelectorAll('article').forEach(el => {
+                el.classList.remove('drop-indicator-top', 'drop-indicator-bottom');
+              });
+              dropTargetBlockId = block.id;
+              dropPosition = pos;
+              blockEl.classList.add(pos === 'top' ? 'drop-indicator-top' : 'drop-indicator-bottom');
+            }
+          });
+
+          blockEl.addEventListener('dragleave', (e) => {
+            if (!blockEl.contains(e.relatedTarget)) {
+              blockEl.classList.remove('drop-indicator-top', 'drop-indicator-bottom');
+              if (dropTargetBlockId === block.id) {
+                dropTargetBlockId = null;
+                dropPosition = null;
+              }
+            }
+          });
+
+          blockEl.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const sourceId = draggedBlockId;
+            const targetId = block.id;
+            const pos = dropPosition || 'bottom';
+            clearAllDropIndicators();
+            draggedBlockId = null;
+            dropTargetBlockId = null;
+            dropPosition = null;
+            if (sourceId && targetId && sourceId !== targetId) {
+              reorderBlockByDrop(sourceId, targetId, pos);
+            }
+          });
+        }
+
+        // 区切りヘッダー（左区切り線・⋮⋮ドラッグハンドル・▼/▶折り畳み・作成日時・右区切り線・操作ボタン群）
+        const headerEl = document.createElement('div');
+        headerEl.className = 'flex items-center gap-1.5 sm:gap-2 mb-1.5 select-none';
+
+        if (index > 0) {
+          const lineLeft = document.createElement('div');
+          lineLeft.className = 'w-4 sm:w-5 border-t border-stone-300 dark:border-slate-500 shrink-0';
+          headerEl.appendChild(lineLeft);
+        }
+
+        // ⋮⋮ ドラッグハンドル（複数ブロック存在＆非検索時に表示・操作可能）
+        if (canReorder) {
+          const dragHandle = document.createElement('span');
+          dragHandle.draggable = true;
+          dragHandle.title = 'ドラッグして上下に並べ替え';
+          dragHandle.className = 'no-print cursor-grab active:cursor-grabbing p-1 -ml-1 text-stone-300 hover:text-stone-600 dark:text-[#BBC7D3]/45 dark:hover:text-[#BBC7D3] rounded transition-colors shrink-0';
+          dragHandle.innerHTML = `
+            <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor">
+              <circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/>
+              <circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/>
+              <circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/>
+            </svg>
+          `;
+
+          dragHandle.addEventListener('dragstart', (e) => {
+            draggedBlockId = block.id;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', block.id);
+            requestAnimationFrame(() => {
+              blockEl.classList.add('opacity-40');
+            });
+          });
+
+          dragHandle.addEventListener('dragend', () => {
+            draggedBlockId = null;
+            dropTargetBlockId = null;
+            dropPosition = null;
+            clearAllDropIndicators();
+          });
+
+          headerEl.appendChild(dragHandle);
+        }
+
+        // ▼ / ▶ 折り畳みトグルボタン
+        const collapseBtn = document.createElement('button');
+        collapseBtn.type = 'button';
+        collapseBtn.title = isCollapsed ? 'ブロックを展開する' : 'ブロックを折り畳む（2〜3行表示）';
+        collapseBtn.className = `no-print p-1 rounded-md transition-colors shrink-0 ${
+          isCollapsed
+            ? 'text-stone-600 dark:text-[#BBC7D3] bg-stone-200/70 dark:bg-[#222a35] hover:bg-stone-300/70 dark:hover:bg-[#2b3544]'
+            : 'text-stone-400 hover:text-stone-700 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] hover:bg-stone-200/50 dark:hover:bg-[#222a35]'
+        }`;
+        collapseBtn.innerHTML = isCollapsed
+          ? `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>`
+          : `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>`;
+        collapseBtn.addEventListener('click', () => toggleBlockCollapse(block.id, false));
+        headerEl.appendChild(collapseBtn);
+
+        // 作成日時（クリックして編集可能）
+        const timeInput = document.createElement('input');
+        timeInput.type = 'text';
+        timeInput.value = block.timestamp;
+        timeInput.title = 'クリックして日時や見出しを編集できます';
+        timeInput.className = 'text-[11px] tracking-wider text-stone-400 dark:text-[#BBC7D3]/80 hover:text-stone-600 dark:hover:text-[#BBC7D3] focus:text-stone-700 dark:focus:text-[#BBC7D3] bg-transparent outline-none border-b border-transparent focus:border-stone-300 dark:focus:border-slate-400 w-36 sm:w-44 transition-colors tabular-nums';
+        timeInput.addEventListener('change', (e) => {
+          block.timestamp = e.target.value.trim() || formatNow();
+          e.target.value = block.timestamp;
+          saveDataImmediate();
+        });
+        headerEl.appendChild(timeInput);
+
+        // 右側に伸びる区切り罫線
+        const lineRight = document.createElement('div');
+        lineRight.className = 'flex-1 border-t border-stone-200 dark:border-slate-500/85';
+        headerEl.appendChild(lineRight);
+
+        // 格納中の文字数表示
+        if (isCollapsed) {
+          const collapsedMetaSpan = document.createElement('span');
+          collapsedMetaSpan.className = 'text-[11px] text-stone-400 dark:text-[#BBC7D3]/70 tabular-nums shrink-0 mr-1';
+          collapsedMetaSpan.textContent = `${countChars(block.content).toLocaleString()} 文字`;
+          headerEl.appendChild(collapsedMetaSpan);
+        }
+
+        // 右上の操作ボタン群（↑ / ↓ 並べ替えボタン & × 削除・結合ボタン）
+        if (page.blocks.length > 1) {
+          const blockActions = document.createElement('div');
+          blockActions.className = 'no-print flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity shrink-0';
+
+          if (canReorder) {
+            // ↑ 1つ上へボタン
+            const moveUpBtn = document.createElement('button');
+            moveUpBtn.type = 'button';
+            const isFirst = actualIndex <= 0;
+            moveUpBtn.disabled = isFirst;
+            moveUpBtn.title = isFirst ? '一番上のブロックです' : 'このブロックを1つ上へ移動';
+            moveUpBtn.className = isFirst
+              ? 'p-1 text-stone-200 dark:text-[#BBC7D3]/20 cursor-default rounded'
+              : 'p-1 text-stone-400 hover:text-stone-700 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] hover:bg-stone-200/60 dark:hover:bg-[#222a35] rounded transition-colors';
+            moveUpBtn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>`;
+            if (!isFirst) {
+              moveUpBtn.addEventListener('click', () => moveBlockByOffset(block.id, -1));
+            }
+            blockActions.appendChild(moveUpBtn);
+
+            // ↓ 1つ下へボタン
+            const moveDownBtn = document.createElement('button');
+            moveDownBtn.type = 'button';
+            const isLast = actualIndex >= page.blocks.length - 1;
+            moveDownBtn.disabled = isLast;
+            moveDownBtn.title = isLast ? '一番下のブロックです' : 'このブロックを1つ下へ移動';
+            moveDownBtn.className = isLast
+              ? 'p-1 text-stone-200 dark:text-[#BBC7D3]/20 cursor-default rounded'
+              : 'p-1 text-stone-400 hover:text-stone-700 dark:text-[#BBC7D3]/65 dark:hover:text-[#BBC7D3] hover:bg-stone-200/60 dark:hover:bg-[#222a35] rounded transition-colors';
+            moveDownBtn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>`;
+            if (!isLast) {
+              moveDownBtn.addEventListener('click', () => moveBlockByOffset(block.id, 1));
+            }
+            blockActions.appendChild(moveDownBtn);
+          }
+
+          // × 削除・結合モーダルを開くボタン
+          const deleteBtn = document.createElement('button');
+          deleteBtn.type = 'button';
+          deleteBtn.title = 'このブロックを削除または上のブロックと結合';
+          deleteBtn.className = 'p-1 text-stone-300 hover:text-rose-500 dark:text-[#BBC7D3]/60 dark:hover:text-rose-400 hover:bg-stone-200/60 dark:hover:bg-[#222a35] rounded transition-colors';
+          deleteBtn.innerHTML = `
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          `;
+          deleteBtn.addEventListener('click', () => openDeleteModal(block.id));
+          blockActions.appendChild(deleteBtn);
+
+          headerEl.appendChild(blockActions);
+        }
+
+        blockEl.appendChild(headerEl);
+
+        if (isCollapsed) {
+          // 折り畳み状態：2〜3行（line-clamp-3）プレビュー表示（クリックで即展開＆編集）
+          const previewBox = document.createElement('div');
+          previewBox.title = 'クリックしてブロックを展開・編集';
+          previewBox.className = 'relative rounded-xl px-3 py-2 bg-stone-100/70 dark:bg-[#191f28] hover:bg-stone-200/50 dark:hover:bg-[#202733] border border-stone-200/70 dark:border-slate-600/70 cursor-pointer transition-colors group/preview';
+
+          const previewText = document.createElement('p');
+          const trimmedContent = block.content.trim();
+          if (trimmedContent) {
+            previewText.className = 'collapsed-preview text-sm text-stone-600 dark:text-[#BBC7D3]/85 whitespace-pre-wrap break-words';
+            previewText.textContent = block.content;
+          } else {
+            previewText.className = 'text-xs text-stone-400 dark:text-[#BBC7D3]/45 italic';
+            previewText.textContent = '（空のブロック — クリックして展開）';
+          }
+          previewBox.appendChild(previewText);
+
+          const expandHint = document.createElement('div');
+          expandHint.className = 'mt-1.5 flex items-center justify-end gap-1 text-[10px] text-stone-400 dark:text-[#BBC7D3]/60 group-hover/preview:text-stone-600 dark:group-hover/preview:text-[#BBC7D3] transition-colors';
+          expandHint.innerHTML = `
+            <span>クリックで展開</span>
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+            </svg>
+          `;
+          previewBox.appendChild(expandHint);
+
+          previewBox.addEventListener('click', () => toggleBlockCollapse(block.id, true));
+          blockEl.appendChild(previewBox);
+        } else {
+          // 展開状態：入力欄（textarea）フォーカス時のみ背景色と枠線が変わる
+          const textarea = document.createElement('textarea');
+          textarea.className = 'auto-resize block w-full rounded-xl px-3 py-2 text-[15px] sm:text-base text-stone-800 dark:text-[#BBC7D3] bg-transparent border border-transparent focus:bg-stone-200/45 focus:border-stone-300/70 dark:focus:bg-[#222a35] dark:focus:border-slate-500/70 placeholder-stone-300 dark:placeholder-[#BBC7D3]/35 outline-none transition-colors duration-150';
+          textarea.placeholder = 'ここにメモを書く...';
+          textarea.value = block.content;
+          textarea.dataset.blockId = block.id;
+
+          // ブロック右下の文字数カウント表示（背景色変更に含めない）
+          const footerEl = document.createElement('div');
+          footerEl.className = 'flex justify-end items-center mt-1 px-1 select-none';
+          const charCountSpan = document.createElement('span');
+          charCountSpan.className = 'text-[11px] text-stone-400/80 dark:text-[#BBC7D3]/70 tabular-nums';
+          charCountSpan.textContent = `${countChars(block.content).toLocaleString()} 文字`;
+          footerEl.appendChild(charCountSpan);
+
+          // 日本語IME変換状態の監視
+          textarea.addEventListener('compositionstart', () => {
+            isComposingIME = true;
+          });
+
+          textarea.addEventListener('compositionend', () => {
+            isComposingIME = false;
+            block.content = textarea.value;
+            autoResizeTextarea(textarea);
+            charCountSpan.textContent = `${countChars(block.content).toLocaleString()} 文字`;
+            updateTotalStats();
+            renderPagesSidebar();
+            scheduleSave();
+            requestAnimationFrame(() => {
+              ensureCaretComfortMargin(textarea);
+              updateFloatingScrollButton();
+            });
+          });
+
+          // 入力イベント
+          textarea.addEventListener('input', () => {
+            block.content = textarea.value;
+            autoResizeTextarea(textarea);
+            charCountSpan.textContent = `${countChars(block.content).toLocaleString()} 文字`;
+            updateTotalStats();
+            renderPagesSidebar();
+            scheduleSave();
+            if (!isComposingIME) {
+              requestAnimationFrame(() => {
+                ensureCaretComfortMargin(textarea);
+                updateFloatingScrollButton();
+              });
+            }
+          });
+
+          // Ctrl + Enter / Cmd + Enter で新規ブロック追加
+          textarea.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isComposingIME) {
+              e.preventDefault();
+              addNewBlockAfter(block.id);
+            }
+          });
+
+          blockEl.appendChild(textarea);
+          blockEl.appendChild(footerEl);
+          renderedTextareas.push({ block, blockEl, textarea });
+        }
+
+        blocksContainer.appendChild(blockEl);
+      });
+
+      // 全テキストエリアの高さ確定・スクロール位置維持・フォーカス適用
+      renderedTextareas.forEach(({ block, textarea }) => {
+        autoResizeTextarea(textarea);
+      });
+
+      // 一時保持していたコンテナ最小高さを解除
+      blocksContainer.style.minHeight = '';
+
+      // 折り畳み・展開操作時は、クリックしたブロックの画面上の位置（getBoundingClientRect().top）が維持されるようスクロール補正
+      if (anchorBlockId && anchorTopBefore !== null) {
+        const targetElAfter = blocksContainer.querySelector(`article[data-id="${anchorBlockId}"]`);
+        if (targetElAfter) {
+          const anchorTopAfter = targetElAfter.getBoundingClientRect().top;
+          const diff = anchorTopAfter - anchorTopBefore;
+          if (Math.abs(diff) > 0.5) {
+            window.scrollBy({ top: diff, behavior: 'instant' });
+          }
+        }
+      }
+
+      if (focusBlockId) {
+        const focusTarget = renderedTextareas.find(item => item.block.id === focusBlockId);
+        if (focusTarget) {
+          focusTarget.textarea.focus({ preventScroll: true });
+          const len = focusTarget.textarea.value.length;
+          focusTarget.textarea.setSelectionRange(len, len);
+          if (!anchorBlockId) {
+            focusTarget.blockEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        }
+      }
+
+      if (scrollToBottomInitial) {
+        scrollToBottomInstant();
+      }
+      updateFloatingScrollButton();
+      updateTotalStats();
+    }
+
+    /**
+     * 初期表示・ページ切り替え時用：アニメーションなしで一番下へ自動スクロール＆末尾フォーカス
+     */
+    function scrollToBottomInstant() {
+      const textareas = blocksContainer.querySelectorAll('textarea.auto-resize');
+      if (textareas.length > 0) {
+        const lastTextarea = textareas[textareas.length - 1];
+        lastTextarea.focus({ preventScroll: true });
+        const len = lastTextarea.value.length;
+        lastTextarea.setSelectionRange(len, len);
+      }
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: 'instant'
+      });
+      updateFloatingScrollButton();
+    }
+
+    /**
+     * ボタン押下時用：一番下へスムーズ移動＆末尾ブロックフォーカス
+     */
+    function scrollToBottomAndFocus() {
+      const textareas = blocksContainer.querySelectorAll('textarea.auto-resize');
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: 'smooth'
+      });
+
+      if (textareas.length > 0) {
+        const lastTextarea = textareas[textareas.length - 1];
+        setTimeout(() => {
+          lastTextarea.focus({ preventScroll: true });
+          const len = lastTextarea.value.length;
+          lastTextarea.setSelectionRange(len, len);
+        }, 280);
+      }
+    }
+
+    /**
+     * スクロール位置に応じて右下フローティング「↓ 一番下へ」ボタンの表示制御
+     */
+    function updateFloatingScrollButton() {
+      const scrollTop = window.scrollY || document.documentElement.scrollTop;
+      const windowHeight = window.innerHeight;
+      const docHeight = document.documentElement.scrollHeight;
+      const distanceFromBottom = docHeight - (scrollTop + windowHeight);
+
+      if (docHeight > windowHeight + 150 && distanceFromBottom > 220) {
+        floatingScrollBottomBtn.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-2');
+        floatingScrollBottomBtn.classList.add('opacity-100', 'translate-y-0');
+      } else {
+        floatingScrollBottomBtn.classList.remove('opacity-100', 'translate-y-0');
+        floatingScrollBottomBtn.classList.add('opacity-0', 'pointer-events-none', 'translate-y-2');
+      }
+    }
+
+    window.addEventListener('scroll', updateFloatingScrollButton, { passive: true });
+    headerScrollBottomBtn.addEventListener('click', scrollToBottomAndFocus);
+    floatingScrollBottomBtn.addEventListener('click', scrollToBottomAndFocus);
+    menuScrollBottomBtn.addEventListener('click', () => {
+      menuDropdown.classList.add('hidden');
+      scrollToBottomAndFocus();
+    });
+
+    /**
+     * 一番下に新しいブロックを追加
+     */
+    function addNewBlockAtBottom() {
+      const page = getActivePage();
+      if (!page) return;
+
+      if (searchQuery) {
+        searchQuery = '';
+        searchInput.value = '';
+        clearSearchBtn.classList.add('hidden');
+      }
+      const newBlock = {
+        id: generateId('blk'),
+        timestamp: formatNow(),
+        collapsed: false,
+        content: ''
+      };
+      page.blocks.push(newBlock);
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage({ focusBlockId: newBlock.id });
+    }
+
+    /**
+     * 指定ブロック直後に新しいブロックを挿入（Ctrl/Cmd + Enter用）
+     */
+    function addNewBlockAfter(targetId) {
+      const page = getActivePage();
+      if (!page) return;
+
+      const idx = page.blocks.findIndex(b => b.id === targetId);
+      const newBlock = {
+        id: generateId('blk'),
+        timestamp: formatNow(),
+        collapsed: false,
+        content: ''
+      };
+      if (idx === -1 || idx === page.blocks.length - 1) {
+        page.blocks.push(newBlock);
+      } else {
+        page.blocks.splice(idx + 1, 0, newBlock);
+      }
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage({ focusBlockId: newBlock.id });
+    }
+
+    /**
+     * ブロック削除・結合確認モーダル制御
+     */
+    function openDeleteModal(id) {
+      const page = getActivePage();
+      if (!page) return;
+      pendingDeleteBlockId = id;
+      const idx = page.blocks.findIndex(b => b.id === id);
+      if (idx <= 0) {
+        mergeUpBtn.classList.add('hidden');
+      } else {
+        mergeUpBtn.classList.remove('hidden');
+      }
+      deleteModal.classList.remove('hidden');
+    }
+
+    function closeDeleteModal() {
+      pendingDeleteBlockId = null;
+      deleteModal.classList.add('hidden');
+    }
+
+    confirmDeleteBtn.addEventListener('click', () => {
+      const page = getActivePage();
+      if (!page || !pendingDeleteBlockId) return;
+      page.blocks = page.blocks.filter(b => b.id !== pendingDeleteBlockId);
+      if (page.blocks.length === 0) {
+        page.blocks.push({ id: generateId('blk'), timestamp: formatNow(), collapsed: false, content: '' });
+      }
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage();
+      closeDeleteModal();
+      showToast('ブロックを削除しました');
+    });
+
+    mergeUpBtn.addEventListener('click', () => {
+      const page = getActivePage();
+      if (!page || !pendingDeleteBlockId) return;
+      const idx = page.blocks.findIndex(b => b.id === pendingDeleteBlockId);
+      if (idx > 0) {
+        const currentText = page.blocks[idx].content;
+        const prevText = page.blocks[idx - 1].content;
+        page.blocks[idx - 1].content = prevText
+          ? (currentText ? `${prevText}\n\n${currentText}` : prevText)
+          : currentText;
+        page.blocks[idx - 1].collapsed = false;
+        page.blocks.splice(idx, 1);
+        saveDataImmediate();
+        renderPagesSidebar();
+        renderActivePage();
+        showToast('上のブロックと文章を結合しました');
+      }
+      closeDeleteModal();
+    });
+
+    cancelDeleteBtn.addEventListener('click', closeDeleteModal);
+
+    /**
+     * テーマ切替（ライト / ダーク）
+     */
+    function applyTheme() {
+      if (settings.darkMode) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+    }
+
+    themeToggleBtn.addEventListener('click', () => {
+      settings.darkMode = !settings.darkMode;
+      applyTheme();
+      saveDataImmediate();
+    });
+
+    /**
+     * 文字数カウントモード切替
+     */
+    function updateCountModeUI() {
+      countModeLabel.textContent = settings.excludeWhitespace ? '空白除外' : '空白含む';
+    }
+
+    toggleCountModeBtn.addEventListener('click', () => {
+      settings.excludeWhitespace = !settings.excludeWhitespace;
+      updateCountModeUI();
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage();
+      showToast(
+        settings.excludeWhitespace
+          ? '文字数カウント：空白・改行を除く設定にしました'
+          : '文字数カウント：空白・改行も含める設定にしました'
+      );
+    });
+
+    /**
+     * 検索処理
+     */
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      if (searchQuery) {
+        clearSearchBtn.classList.remove('hidden');
+      } else {
+        clearSearchBtn.classList.add('hidden');
+      }
+      renderActivePage();
+    });
+
+    function clearSearch() {
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      renderActivePage();
+    }
+
+    clearSearchBtn.addEventListener('click', clearSearch);
+    resetSearchLink.addEventListener('click', clearSearch);
+
+    /**
+     * ドロップダウンメニュー制御
+     */
+    menuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menuDropdown.classList.toggle('hidden');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!menuDropdown.contains(e.target) && e.target !== menuBtn) {
+        menuDropdown.classList.add('hidden');
+      }
+    });
+
+    /**
+     * ファイルダウンロード補助
+     */
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // テキスト書き出し (.txt)
+    document.getElementById('export-txt-btn').addEventListener('click', () => {
+      menuDropdown.classList.add('hidden');
+      const page = getActivePage();
+      if (!page) return;
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const safeTitle = (page.title.trim() || 'memo').replace(/[\\/:*?"<>|]/g, '_');
+      const header = `# ${page.title.trim() || '無題のページ'}\n\n`;
+      const body = page.blocks
+        .map(b => `--- ${b.timestamp} (${countChars(b.content)}文字) ---\n${b.content}`)
+        .join('\n\n');
+      downloadFile(`${safeTitle}_${dateStr}.txt`, header + body, 'text/plain;charset=utf-8');
+      showToast(`「${page.title.trim() || '無題のページ'}」をテキスト保存しました`);
+    });
+
+    // バックアップ保存 (.json)
+    document.getElementById('export-json-btn').addEventListener('click', () => {
+      menuDropdown.classList.add('hidden');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const payload = {
+        app: 'kugiri_memo',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        activePageId: activePageId,
+        pages: pages
+      };
+      downloadFile(`kugiri_memo_backup_${dateStr}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      showToast(`全 ${pages.length} ページのバックアップ（.json）を保存しました`);
+    });
+
+    // バックアップ復元 (.json)
+    document.getElementById('import-json-input').addEventListener('change', (e) => {
+      menuDropdown.classList.add('hidden');
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        try {
+          const parsed = JSON.parse(event.target.result);
+
+          if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+            pages = parsed.pages.map(p => ({
+              id: p.id || generateId('page'),
+              title: typeof p.title === 'string' ? p.title : '無題のページ',
+              blocks: Array.isArray(p.blocks) && p.blocks.length > 0
+                ? p.blocks.map(b => ({
+                    id: b.id || generateId('blk'),
+                    timestamp: b.timestamp || formatNow(),
+                    collapsed: Boolean(b.collapsed),
+                    content: typeof b.content === 'string' ? b.content : ''
+                  }))
+                : [{ id: generateId('blk'), timestamp: formatNow(), collapsed: false, content: '' }]
+            }));
+            activePageId = pages.some(p => p.id === parsed.activePageId) ? parsed.activePageId : pages[0].id;
+            saveDataImmediate();
+            renderPagesSidebar();
+            renderActivePage({ scrollToBottomInitial: true });
+            showToast(`全 ${pages.length} ページを復元しました`);
+          } else {
+            const importedBlocks = Array.isArray(parsed) ? parsed : parsed.blocks;
+            if (!Array.isArray(importedBlocks) || importedBlocks.length === 0) {
+              throw new Error('有効なデータが見つかりません');
+            }
+            const restoredPageId = generateId('page');
+            pages = [
+              {
+                id: restoredPageId,
+                title: '復元されたメモ',
+                blocks: importedBlocks.map(b => ({
+                  id: b.id || generateId('blk'),
+                  timestamp: b.timestamp || formatNow(),
+                  collapsed: Boolean(b.collapsed),
+                  content: typeof b.content === 'string' ? b.content : ''
+                }))
+              }
+            ];
+            activePageId = restoredPageId;
+            saveDataImmediate();
+            renderPagesSidebar();
+            renderActivePage({ scrollToBottomInitial: true });
+            showToast(`${pages[0].blocks.length} 件のブロックを復元しました`);
+          }
+        } catch (err) {
+          showToast('ファイルの読み込みに失敗しました。正しいJSONファイルか確認してください。');
+        }
+        e.target.value = '';
+      };
+      reader.readAsText(file);
+    });
+
+    /**
+     * 一括テキスト取り込みモーダル制御
+     */
+    openPasteModalBtn.addEventListener('click', () => {
+      menuDropdown.classList.add('hidden');
+      bulkPasteTextarea.value = '';
+      pasteModal.classList.remove('hidden');
+      setTimeout(() => bulkPasteTextarea.focus(), 50);
+    });
+
+    function closePasteModal() {
+      pasteModal.classList.add('hidden');
+    }
+
+    closePasteModalBtn.addEventListener('click', closePasteModal);
+    cancelPasteBtn.addEventListener('click', closePasteModal);
+
+    executePasteBtn.addEventListener('click', () => {
+      const page = getActivePage();
+      if (!page) return;
+
+      const raw = bulkPasteTextarea.value.trim();
+      if (!raw) {
+        closePasteModal();
+        return;
+      }
+
+      const splitMode = document.querySelector('input[name="paste-split-mode"]:checked')?.value || 'blankline';
+      const parts = splitMode === 'divider'
+        ? raw.split(/^\s*---\s*$/m).map(p => p.trim()).filter(Boolean)
+        : raw.split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean);
+
+      const now = formatNow();
+      const newBlocks = parts.map(text => ({
+        id: generateId('blk'),
+        timestamp: now,
+        collapsed: false,
+        content: text
+      }));
+
+      if (page.blocks.length === 1 && page.blocks[0].content.trim() === '') {
+        page.blocks = newBlocks;
+      } else {
+        page.blocks.push(...newBlocks);
+      }
+
+      saveDataImmediate();
+      renderPagesSidebar();
+      renderActivePage({ focusBlockId: newBlocks[newBlocks.length - 1].id });
+      closePasteModal();
+      showToast(`${newBlocks.length} 件のブロックをこのページに取り込みました`);
+    });
+
+    document.getElementById('scroll-top-btn').addEventListener('click', () => {
+      menuDropdown.classList.add('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    addBlockBtn.addEventListener('click', addNewBlockAtBottom);
+
+    window.addEventListener('resize', () => {
+      applySidebarState();
+      document.querySelectorAll('textarea.auto-resize').forEach(autoResizeTextarea);
+      updateFloatingScrollButton();
+    });
+
+    // 初期化実行
+    window.addEventListener('DOMContentLoaded', () => {
+      loadData();
+      renderPagesSidebar();
+      renderActivePage({ scrollToBottomInitial: true });
+    });
+  </script>
+</body>
+</html>
